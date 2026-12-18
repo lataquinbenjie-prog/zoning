@@ -1,0 +1,49 @@
+<?php
+session_start();
+require_once __DIR__ . '/conn.php';
+if (!isset($_SESSION["user"])) {
+    header("Location: login.php");
+    exit;
+}
+
+$errors = [];
+$success = "";
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $full_name = trim($_POST["full_name"] ?? "");
+    $username = trim($_POST["username"] ?? "");
+    $role = trim($_POST["role"] ?? "user");
+    $password = $_POST["password"] ?? "";
+    $confirm = $_POST["confirm_password"] ?? "";
+
+    if ($full_name === "") $errors[] = "Full name is required.";
+    if ($username === "") $errors[] = "Username is required.";
+    if (strlen($username) < 4) $errors[] = "Username must be at least 4 characters.";
+    if (strlen($password) < 6) $errors[] = "Password must be at least 6 characters.";
+    if ($password !== $confirm) $errors[] = "Passwords do not match.";
+    if (!in_array($role, ["admin", "user"], true)) $role = "user";
+
+    if (empty($errors)) {
+        try {
+            $stmt = $conn->prepare("SELECT id FROM users WHERE username = ? LIMIT 1");
+            $stmt->execute([$username]);
+            if ($stmt->fetchColumn() || strcasecmp($username, "admin") === 0) {
+                $errors[] = "Username is already taken.";
+            } else {
+                $stmt = $conn->prepare("INSERT INTO users (full_name, username, password, role, created_at, created_by) VALUES (?, ?, ?, ?, NOW(), ?)");
+                $stmt->execute([$full_name, $username, password_hash($password, PASSWORD_DEFAULT), $role, $_SESSION["user"]]);
+                $success = "User account created successfully.";
+                $_POST = [];
+            }
+        } catch (Exception $e) {
+            $errors[] = "Unable to create user. Please check the database setup.";
+        }
+    }
+}
+
+$users = [];
+try {
+    $users = $conn->query("SELECT id, full_name, username, role, created_at FROM users ORDER BY created_at DESC, id DESC")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Exception $e) {
+    $users = [];
+}
+?>
